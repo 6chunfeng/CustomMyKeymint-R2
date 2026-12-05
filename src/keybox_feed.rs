@@ -165,9 +165,7 @@ fn parse_expiry(text: &str) -> (String, Option<i64>) {
     }
     let date = format!("{year:04}-{month:02}-{day:02}");
     let (hour, minute) = time.split_once(':').unwrap_or((time, "0"));
-    let (Ok(hour), Ok(minute)) =
-        (hour.trim().parse::<i64>(), minute.trim().parse::<i64>())
-    else {
+    let (Ok(hour), Ok(minute)) = (hour.trim().parse::<i64>(), minute.trim().parse::<i64>()) else {
         return (date, None);
     };
     if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
@@ -184,8 +182,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year_of_era = year - era * 400;
     let shifted_month = (month + 9) % 12;
     let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
-    let day_of_era =
-        year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     era * 146_097 + day_of_era - 719_468
 }
 

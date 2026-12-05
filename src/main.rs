@@ -566,17 +566,17 @@ fn handle_webui_keybox_command() -> Option<Result<String, String>> {
         }
         "--webui-fetch-keybox-feed" => {
             if args.next().is_some() {
-                return Some(Err(
-                    "--webui-fetch-keybox-feed does not accept arguments".to_string()
-                ));
+                return Some(
+                    Err("--webui-fetch-keybox-feed does not accept arguments".to_string()),
+                );
             }
             Some(keybox_feed::feed_json().map_err(|error| format!("{error:#}")))
         }
         "--webui-install-keybox-feed" => {
             let Some(id) = args.next() else {
-                return Some(Err(
-                    "--webui-install-keybox-feed requires one channel id".to_string()
-                ));
+                return Some(
+                    Err("--webui-install-keybox-feed requires one channel id".to_string()),
+                );
             };
             if args.next().is_some() {
                 return Some(Err(
