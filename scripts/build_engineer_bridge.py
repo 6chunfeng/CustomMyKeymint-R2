@@ -9,6 +9,8 @@ from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -26,10 +28,24 @@ DOBBY_URL = "https://repo.maven.apache.org/maven2/io/github/vvb2060/ndk/dobby/1.
 DOBBY_HASH = "251f48ae21686d7f69276c50644ca345f450e45110057437f7d76bb14cddf3a1"
 
 
+def fetch(name: str, url: str) -> bytes:
+    """Fetch a pinned dependency, retrying transient registry failures."""
+    last: Exception | None = None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except urllib.error.URLError as error:
+            last = error
+            if attempt < 3:
+                time.sleep(2**attempt)
+    raise RuntimeError(f"failed to download {name} from {url}: {last}")
+
+
 def download(name: str, url: str, digest: str) -> bytes:
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / name
-    raw = path.read_bytes() if path.is_file() else urllib.request.urlopen(url, timeout=60).read()
+    raw = path.read_bytes() if path.is_file() else fetch(name, url)
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError(f"Dependency digest mismatch: {name}")
     if not path.exists():
