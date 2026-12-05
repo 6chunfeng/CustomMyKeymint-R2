@@ -8,7 +8,14 @@ unsound = "all"
 unmaintained = "all"
 yanked = "deny"
 maximum-db-staleness = "P7D"
-ignore = []
+ignore = [
+    # RUSTSEC-2026-0620: curve25519-dalek < 5.1.0 的 AVX-512 后端标量乘法错误。
+    # 本工程 graph.targets 只有 aarch64-linux-android，该后端仅在 x86_64 上按
+    # target_feature=+avx512ifma,+avx512vl（或 -C target-cpu=native）编译启用，
+    # AArch64 目标不存在该代码路径，无法被编译或触发。
+    # 真正的修复需要 ed25519-dalek 3.x（曲线库升至 ^5.0），属 major 变更，单独评估。
+    "RUSTSEC-2026-0620",
+]
 
 [licenses]
 confidence-threshold = 0.93
