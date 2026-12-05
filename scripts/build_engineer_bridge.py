@@ -29,16 +29,30 @@ DOBBY_HASH = "251f48ae21686d7f69276c50644ca345f450e45110057437f7d76bb14cddf3a1"
 
 
 def fetch(name: str, url: str) -> bytes:
-    """Fetch a pinned dependency, retrying transient registry failures."""
+    """Fetch a pinned dependency, backing off when the registry rate limits us."""
     last: Exception | None = None
-    for attempt in range(4):
+    for attempt in range(6):
         try:
-            with urllib.request.urlopen(url, timeout=60) as response:
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "CustomMyKeymint-build/1"}
+            )
+            with urllib.request.urlopen(request, timeout=60) as response:
                 return response.read()
+        except urllib.error.HTTPError as error:
+            last = error
+            if attempt == 5:
+                break
+            retry_after = error.headers.get("Retry-After")
+            if retry_after is not None and retry_after.strip().isdigit():
+                delay = int(retry_after.strip())
+            else:
+                delay = 4 * 2**attempt
+            time.sleep(min(delay, 90))
         except urllib.error.URLError as error:
             last = error
-            if attempt < 3:
-                time.sleep(2**attempt)
+            if attempt == 5:
+                break
+            time.sleep(2**attempt)
     raise RuntimeError(f"failed to download {name} from {url}: {last}")
 
 

@@ -208,6 +208,14 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-cargo-
 
+    - name: Cache engineer bridge dependencies
+      uses: actions/cache@v6
+      with:
+        path: target/engineer-deps
+        key: engineer-deps-${{ hashFiles('scripts/build_engineer_bridge.py') }}
+        restore-keys: |
+          engineer-deps-
+
     - name: Install Android SDK
       uses: android-actions/setup-android@v4
       with:
