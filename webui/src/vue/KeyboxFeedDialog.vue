@@ -157,7 +157,7 @@ watch(() => props.modelValue, open => {
 
       <template v-if="feed">
         <p class="keybox-feed-meta">
-          {{ i18n.t('keybox_feed_source', feed.host, feed.updated || i18n.t('keybox_feed_updated_unknown')) }}
+          {{ feed.updated || i18n.t('keybox_feed_updated_unknown') }}
           <span v-if="feed.stale"> · {{ i18n.t('keybox_feed_stale') }}</span>
         </p>
 

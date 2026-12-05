@@ -966,6 +966,7 @@ watch(rkpRemoveConfirmOpen, open => {
           @overlay-open="onToolsOverlayOpen"
           @overlay-close="onToolsOverlayClose"
           @install-keybox="onTool('installKeybox')"
+          @fetch-keybox="onTool('fetchKeybox')"
           @sync-security-patch="onTool('syncSecurityPatch')"
           @restore-security-patch="onTool('restoreSecurityPatch')"
           @apply-security-patch="applyPatchDate"
