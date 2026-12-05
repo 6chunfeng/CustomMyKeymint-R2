@@ -4,14 +4,14 @@ on:
   push:
     tags:
       - '*'
-    branches: [ "master" ]
+    branches: [ "master", "main" ]
     paths-ignore:
       - '**.md'
       - '**.txt'
       - '.github/**'
       - '!.github/workflows/**'
   pull_request:
-    branches: [ "master" ]
+    branches: [ "master", "main" ]
   workflow_dispatch:
 
 jobs:
