@@ -290,13 +290,14 @@ jobs:
       uses: actions/download-artifact@v8
       with:
         pattern: CustomMyKeymint-*-release
-        path: dist
+        path: ${{ runner.temp }}/dist
         merge-multiple: true
+        if-no-files-found: error
 
     - name: Publish release
       uses: softprops/action-gh-release@v3
       with:
-        files: dist/*.zip
+        files: ${{ runner.temp }}/dist/*.zip
         fail_on_unmatched_files: true
         generate_release_notes: true
 
@@ -313,10 +314,11 @@ jobs:
     - name: Refresh update manifest
       run: |
         set -euo pipefail
-        zip_name="$(basename dist/*.zip)"
+        zip_path="$(find "${{ runner.temp }}/dist" -type f -name '*.zip' -print -quit)"
+        test -n "$zip_path"
         python scripts/update_module_manifest.py \
           --manifest meta/update.json \
-          --zip-name "$zip_name" \
+          --zip-name "$(basename "$zip_path")" \
           --tag "${{ github.ref_name }}" \
           --repo "${{ github.repository }}"
         cd meta
