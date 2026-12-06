@@ -335,11 +335,16 @@ def modify_module_prop(
 
     build_type = "release" if release else "debug"
     version_name = f"{version} ({git_count}-{git_hash}-{build_type})"
+    # Magisk compares versionCode to decide whether an update exists, so it has to
+    # stay above every build already in the wild. The bare commit count (9, 10, ...)
+    # starts below the 290 the upstream module shipped, which would make the manager
+    # treat this build as a downgrade and skip the update prompt.
+    version_code = 1000 + int(git_count)
     content = module_prop_path.read_text(encoding="utf-8")
     content = content.replace("${versionName}", version_name)
-    content = content.replace("${versionCode}", git_count)
+    content = content.replace("${versionCode}", str(version_code))
     write_text_lf(module_prop_path, content)
-    print(f"Updated module.prop: versionName={version_name}, versionCode={git_count}")
+    print(f"Updated module.prop: versionName={version_name}, versionCode={version_code}")
 
 
 def generate_hash_for_file(file_path: Path) -> None:
