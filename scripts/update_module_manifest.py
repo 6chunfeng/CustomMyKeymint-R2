@@ -9,7 +9,8 @@ import re
 from pathlib import Path
 
 PACKAGE_PATTERN = re.compile(
-    r"^CustomMyKeymint-(?P<version>[0-9.]+)-(?P<count>\d+)-(?P<hash>[0-9a-f]+)-release\.zip$"
+    r"^CustomMyKeymint-(?P<version>[0-9.]+)-(?P<count>\d+)-(?P<hash>[0-9a-f]+)"
+    r"(?:-dirty)?-release\.zip$"
 )
 # Must match build.py: the manager compares versionCode, and the bare commit count
 # starts below the 290 the upstream module shipped.
