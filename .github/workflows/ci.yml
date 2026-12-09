@@ -23,13 +23,18 @@ jobs:
     - name: Clone BoringSSL
       run: |
         git clone https://boringssl.googlesource.com/boringssl
+        # BoringSSL main is not pinned upstream. 10c3be61 (2026-12-08) made
+        # --target actually reach bindgen, which then reads the host glibc
+        # headers without a --sysroot and dies on __float128. Keep the last
+        # snapshot that built successfully with this NDK/CMake combination.
+        git -C boringssl checkout 3ee9d4fa365890a2d180ee809764895c8e4f007f
 
     - name: Cache BoringSSL build
       uses: actions/cache@v6
       id: boringssl-cache
       with:
         path: boringssl/build
-        key: boringssl-ndk30-api26-${{ hashFiles('boringssl/.git/HEAD', 'boringssl/.git/refs/heads/main') }}
+        key: boringssl-ndk30-api26-3ee9d4fa3658
 
     - name: Install Rust toolchain
       if: steps.boringssl-cache.outputs.cache-hit != 'true'
