@@ -357,6 +357,10 @@
     <string name="soter_local_desc">本地随机签名证书和 CPU-ID，可用于检测器测试，不支持指纹支付认证。</string>
     <string name="soter_local_enabled">启用 SOTER</string>
     <string name="soter_local_enabled_desc">仅作用于单独分配身份的 APP，关闭后恢复原厂 SOTER 路径。</string>
+  <string name="soter_forge_title">使用 Zygisk SOTER 接管（实验）</string>
+  <string name="soter_forge_desc">由 Zygisk 载荷在 soterserver 进程内应答全部方法，与本地身份注入互斥；开启后本地身份注入停止。</string>
+  <string name="soter_forge_needs_master">请先打开 SOTER 总开关。</string>
+  <string name="soter_forge_inject_paused">已由 Zygisk 接管，本地身份注入暂停。</string>
     <string name="soter_local_random">本地随机身份</string>
     <string name="soter_local_add">添加本地随机身份</string>
     <string name="soter_local_delete">删除</string>

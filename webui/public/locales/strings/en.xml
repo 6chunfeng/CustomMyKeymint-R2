@@ -360,6 +360,10 @@
     <string name="soter_local_desc">Local random signing certificates and CPU-ID for detector testing. Fingerprint-payment authentication is not supported.</string>
     <string name="soter_local_enabled">Enable SOTER</string>
     <string name="soter_local_enabled_desc">Applies only to apps with an assigned identity. Turning off restores their original SOTER path.</string>
+  <string name="soter_forge_title">Use Zygisk SOTER takeover (experimental)</string>
+  <string name="soter_forge_desc">The Zygisk payload answers SOTER calls inside the soterserver process. Mutually exclusive with local-identity injection, which stops while this is on.</string>
+  <string name="soter_forge_needs_master">Turn the SOTER master switch on first.</string>
+  <string name="soter_forge_inject_paused">Zygisk owns the host; local-identity injection is paused.</string>
     <string name="soter_local_random">Local random identity</string>
     <string name="soter_local_add">Add local random identity</string>
     <string name="soter_local_stock">Original SOTER</string>

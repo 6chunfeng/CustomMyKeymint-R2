@@ -45,6 +45,7 @@ pub mod rkp_repair;
 pub mod rkp_v1_bridge;
 pub mod security_patch;
 pub mod selinux;
+pub mod soter_forge;
 pub mod utils;
 pub mod watchdog;
 pub mod webui_activity;
@@ -639,6 +640,23 @@ fn handle_webui_soter_command() -> Option<Result<String, String>> {
                 serde_json::to_string(&soter_ta::stats::load())
                     .map_err(|error| format!("cannot encode SOTER statistics: {error}")),
             )
+        }
+        "--webui-get-soter-forge" => {
+            if args.next().is_some() {
+                return Some(Err("--webui-get-soter-forge does not accept arguments".to_string()));
+            }
+            Some(soter_forge::state_json())
+        }
+        "--webui-set-soter-forge" => {
+            let enabled = match args.next().as_deref() {
+                Some("0") => false,
+                Some("1") => true,
+                _ => return Some(Err("--webui-set-soter-forge expects 0 or 1".to_string())),
+            };
+            if args.next().is_some() {
+                return Some(Err("--webui-set-soter-forge accepts exactly one value".to_string()));
+            }
+            Some(soter_forge::save(enabled))
         }
         _ => None,
     }

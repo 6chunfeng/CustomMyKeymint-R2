@@ -12,6 +12,7 @@ import { isDev } from '../utils/dev'
 const props = defineProps<{ modelValue: boolean, cli: Cli, target?: string, targetLabel?: string, batchTargets?: string[] }>()
 const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>()
 const state = ref<SoterIdentityState | null>(null)
+const forge = ref(false)
 const busy = ref(false)
 const error = ref('')
 const selected = ref('')
@@ -34,11 +35,12 @@ async function load(): Promise<void> {
   error.value = ''
   try {
     await afterPaint()
-    const value: SoterIdentityState = isDev()
-      ? { version: 1, enabled: false, identities: [], apps: {} }
-      : await props.cli.getSoterLocal()
+    const [value, forgeState]: [SoterIdentityState, boolean] = isDev()
+      ? [{ version: 1, enabled: false, identities: [], apps: {} }, false]
+      : await Promise.all([props.cli.getSoterLocal(), props.cli.getSoterForge()])
     if (current !== generation || !props.modelValue) return
     state.value = value
+    forge.value = forgeState
     const app = props.target ? value.apps[props.target] : null
     selected.value = app?.identity ?? (batchMode.value ? value.identities[0]?.id ?? '' : '')
     cpu.value = app?.cpu_id ?? ''
@@ -61,6 +63,36 @@ async function change(value: Parameters<Cli['changeSoterLocal']>[0]): Promise<vo
     state.value = await props.cli.changeSoterLocal(value)
     pendingDelete.value = null
     if (value.action === 'app' || value.action === 'apps') requestClose(true)
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
+  } finally { busy.value = false }
+}
+
+/// The master switch is the gate: turning it off also drops the takeover so
+/// the device returns to the stock SOTER path in one step.
+async function toggleMaster(enabled: boolean): Promise<void> {
+  if (busy.value || isDev() || !state.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    await afterPaint()
+    state.value = await props.cli.changeSoterLocal({ action: 'enabled', enabled })
+    if (!enabled && forge.value) {
+      await props.cli.setSoterForge(false)
+      forge.value = false
+    }
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason)
+  } finally { busy.value = false }
+}
+
+async function toggleForge(value: boolean): Promise<void> {
+  if (busy.value || isDev()) return
+  busy.value = true
+  error.value = ''
+  try {
+    await props.cli.setSoterForge(value)
+    forge.value = value
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
   } finally { busy.value = false }
@@ -142,7 +174,14 @@ defineExpose({ busy, requestClose })
           <MiuixCard press-feedback="none">
             <MiuixSwitchPreference :model-value="state.enabled" :disabled="busy || isDev()"
               :title="i18n.t('soter_local_enabled')" :summary="i18n.t('soter_local_enabled_desc')"
-              @update:model-value="enabled => change({ action: 'enabled', enabled })" />
+              @update:model-value="value => toggleMaster(value)" />
+          </MiuixCard>
+          <p v-if="forge && state.enabled" class="soter-note">{{ i18n.t('soter_forge_inject_paused') }}</p>
+          <MiuixCard press-feedback="none">
+            <MiuixSwitchPreference :model-value="forge" :disabled="busy || isDev() || !state.enabled"
+              :title="i18n.t('soter_forge_title')"
+              :summary="state.enabled ? i18n.t('soter_forge_desc') : i18n.t('soter_forge_needs_master')"
+              @update:model-value="value => toggleForge(value)" />
           </MiuixCard>
           <MiuixCard v-for="identity in state.identities" :key="identity.id" press-feedback="none">
             <div class="soter-identity">

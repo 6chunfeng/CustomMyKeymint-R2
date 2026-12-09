@@ -791,6 +791,26 @@ export class Cli {
     }
   }
 
+  /// Whether the Zygisk payload takes over the SOTER host instead of the
+  /// injected local-identity broker. The two paths are mutually exclusive.
+  async getSoterForge(): Promise<boolean> {
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(keymint, ['--webui-get-soter-forge'], 256)
+    const state = parseCanonicalJson(output, 'SOTER forge')
+    if (!isRecord(state) || !hasOnlyKeys(state, ['enabled']) || typeof state.enabled !== 'boolean') {
+      throw new Error('OMK returned an invalid SOTER forge state')
+    }
+    return state.enabled
+  }
+
+  async setSoterForge(enabled: boolean): Promise<void> {
+    const { keymint } = await this.#getHelperPaths()
+    await this.#run(keymint, ['--webui-set-soter-forge', enabled ? '1' : '0'], 256)
+    if (await this.getSoterForge() !== enabled) {
+      throw new Error('SOTER forge state did not match the saved value')
+    }
+  }
+
   async getSoterStats(): Promise<SoterCallStats> {
     const { keymint } = await this.#getHelperPaths()
     const output = await this.#run(keymint, ['--webui-get-soter-stats'], 512)

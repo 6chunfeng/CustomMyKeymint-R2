@@ -26,9 +26,14 @@ use zygisk_api::{
 
 use libc::{c_char, c_void};
 
+#[path = "soter/attk.rs"]
+mod attk;
 mod engineer;
+#[path = "soter/ids.rs"]
+mod ids;
 #[cfg(target_arch = "aarch64")]
 mod property_area;
+mod soter;
 mod strongbox_mask;
 
 const PROFILE_PATH: &str = "/data/misc/keystore/omk/data/pif_fingerprint.json";
@@ -128,6 +133,21 @@ impl ZygiskModule for PifSpoofModule {
     ) {
         let process = read_java_string(&mut env, args.nice_name);
         let data_dir = read_java_string(&mut env, args.app_data_dir);
+        if soter::is_target(process.as_deref(), data_dir.as_deref()) {
+            soter::log("SOTER host selected: com.tencent.soter.soterserver");
+            match api.with_companion(soter::read_enabled) {
+                Ok(Ok(true)) => match soter::install(&mut api) {
+                    Ok(()) => soter::log("SOTER forge hook registered; awaiting specialization"),
+                    Err(error) => soter::log(&format!("SOTER forge hook unavailable: {error}")),
+                },
+                Ok(Ok(false)) => api.set_option(ZygiskOption::DlCloseModuleLibrary),
+                result => {
+                    soter::log(&format!("SOTER mode configuration unavailable: {result:?}"));
+                    api.set_option(ZygiskOption::DlCloseModuleLibrary);
+                }
+            }
+            return;
+        }
         if engineer::selected(process.as_deref(), data_dir.as_deref()) {
             engineer::prepare(&mut api, u32::try_from(*args.uid).unwrap_or(u32::MAX));
             return;
@@ -224,6 +244,10 @@ impl ZygiskModule for PifSpoofModule {
     ) {
         let process = read_java_string(&mut env, args.nice_name);
         let data_dir = read_java_string(&mut env, args.app_data_dir);
+        if soter::is_target(process.as_deref(), data_dir.as_deref()) {
+            soter::activate(&env);
+            return;
+        }
         if engineer::selected(process.as_deref(), data_dir.as_deref()) {
             engineer::install(&mut api, &mut env);
             return;
@@ -1533,6 +1557,10 @@ fn companion(stream: &mut std::os::unix::net::UnixStream) {
     }
     if operation == [3] {
         strongbox_mask::serve_companion(stream);
+        return;
+    }
+    if operation == [4] {
+        soter::serve_enabled(stream);
         return;
     }
     if operation != [1] {

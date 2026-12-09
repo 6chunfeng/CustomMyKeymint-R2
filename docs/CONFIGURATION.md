@@ -1636,6 +1636,22 @@ identity; those apps return to stock SOTER. Other identities and KeyMint Keybox
 data are unchanged. Deletion cannot be undone. Policy is revoked before the
 private ledger is unlinked; an unlink failure is reported and can be retried.
 
+The same sheet carries an experimental **Zygisk SOTER takeover** switch. While it
+is on, the Zygisk payload owns `com.tencent.soter.soterserver` and the native
+supervisor stops injecting that process, so exactly one path answers SOTER calls.
+The takeover runs only while the master switch is on: turning the master switch
+off also clears the takeover, so the device returns to the stock SOTER path in
+one step.
+The payload replies to `ISoterService` transactions inside the host with software
+RSA-2048 exports and adopts the `cpu_id` of the first local identity, which keeps
+`getDeviceId` and the exported blobs describing one unit; without an identity
+ledger it derives the identifier from the unit serial instead. The switch is a
+one-byte root-owned state file at `/data/adb/omk/soter_forge.conf`, written as
+`0` or `1` with mode 0600 by `--webui-set-soter-forge`. Exports are
+signed by the reference ATTK embedded in the payload, never by a factory key, so
+this path is a detector fixture: it cannot complete fingerprint-payment signing,
+and its key material is regenerated per process.
+
 Root helper commands are --webui-get-soter-local and
 --webui-set-soter-local-base64. The latter accepts a bounded Base64 JSON
 change: enabled, add, remove (identity ID), app, or apps (identity ID and target

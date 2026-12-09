@@ -17,6 +17,9 @@ use std::{
 const FAST_POLL: Duration = Duration::from_millis(250);
 const IDLE_POLL: Duration = Duration::from_secs(5);
 const SOTER_HOST_SERVICE: &str = "com.tencent.soter.soterserver/.SoterService";
+/// One-byte switch owned by the Zygisk forge. While it reads 1 the host process
+/// belongs to that payload and this supervisor must not install its own hook.
+const SOTER_FORGE_STATE: &str = "/data/adb/omk/soter_forge.conf";
 const SOTER_HOST_WHITELIST: &str = "+com.tencent.soter.soterserver";
 const PRESTART_ATTEMPTS: u32 = 15;
 const PRESTART_RETRY: Duration = Duration::from_secs(2);
@@ -188,7 +191,10 @@ pub fn run() -> Result<()> {
     log::info!(target: "omk_soter_local", "event=soter path=native_local stage=watch state=started");
     loop {
         let mut interval = IDLE_POLL;
-        let state = if matches!(soter_ta::bridge::active_config(), Ok(Some(_))) {
+        let forge = matches!(fs::read(SOTER_FORGE_STATE).as_deref(), Ok(b"1"));
+        let state = if forge {
+            "forge_owns_host"
+        } else if matches!(soter_ta::bridge::active_config(), Ok(Some(_))) {
             let mut live = BTreeSet::new();
             let mut unsupported = 0;
             for entry in fs::read_dir("/proc")?.flatten() {
