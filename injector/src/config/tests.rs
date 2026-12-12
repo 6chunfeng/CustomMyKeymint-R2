@@ -660,14 +660,14 @@ fn reset_replaces_config_with_module_default_and_backs_up_previous() {
         "[main]\n",
         "enabled = true\n",
     );
-    fs::write(&path, previous).expect("write current config");
-    fs::write(&template, default_contents).expect("write module default");
+    fs::write(&*path, previous).expect("write current config");
+    fs::write(&*template, default_contents).expect("write module default");
 
-    let report = reset_at_path(&path, &template).expect("reset should succeed");
+    let report = reset_at_path(&*path, &*template).expect("reset should succeed");
     assert!(report.reset);
     assert_eq!(report.scoop_count, 1);
     assert!(!report.backup.is_empty());
-    assert_eq!(fs::read_to_string(&path).expect("read reset config"), default_contents);
+    assert_eq!(fs::read_to_string(&*path).expect("read reset config"), default_contents);
 
     let backup = PathBuf::from(&report.backup);
     assert_eq!(fs::read_to_string(&backup).expect("read backup"), previous);
@@ -679,10 +679,10 @@ fn reset_refuses_invalid_module_default_and_keeps_current_config() {
     let path = temp_config_path("reset-bad-current");
     let template = temp_config_path("reset-bad-template");
     let previous = "version = 1\nscoop = []\n";
-    fs::write(&path, previous).expect("write current config");
-    fs::write(&template, "[stealth]\nlogcat_disguise = true\n")
+    fs::write(&*path, previous).expect("write current config");
+    fs::write(&*template, "[stealth]\nlogcat_disguise = true\n")
         .expect("write invalid module default");
 
-    assert!(reset_at_path(&path, &template).is_err());
-    assert_eq!(fs::read_to_string(&path).expect("read untouched config"), previous);
+    assert!(reset_at_path(&*path, &*template).is_err());
+    assert_eq!(fs::read_to_string(&*path).expect("read untouched config"), previous);
 }
