@@ -913,6 +913,36 @@ export class Cli {
     return normalizeScoopTargets(parseCanonicalJson(output, 'package list'))
   }
 
+  async restartInjector(): Promise<void> {
+    const { errno, stderr } = await exec('/system/bin/touch /data/adb/omk/restart.injector')
+    if (errno !== 0) {
+      throw new Error(stderr.trim() || `restart request exited with ${errno}`)
+    }
+  }
+
+  async resetInjectorConfig(): Promise<{
+    scoopCount: number
+    backup: string
+    source: string
+  }> {
+    const output = await this.#runInject(['--webui-reset-injector-config'])
+    const parsed = parseCanonicalJson(output, 'config reset result')
+    if (!isRecord(parsed)
+        || parsed.reset !== true
+        || typeof parsed.scoop_count !== 'number'
+        || !Number.isSafeInteger(parsed.scoop_count)
+        || parsed.scoop_count < 0
+        || typeof parsed.backup !== 'string'
+        || typeof parsed.source !== 'string') {
+      throw new Error('OMK returned an invalid config reset result')
+    }
+    return {
+      scoopCount: parsed.scoop_count,
+      backup: parsed.backup,
+      source: parsed.source,
+    }
+  }
+
   async getAutoTargets(): Promise<boolean> {
     const output = await this.#runInject(['--webui-get-auto-targets'])
     const state = parseCanonicalJson(output, 'automatic package selection')

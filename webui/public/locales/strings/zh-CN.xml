@@ -78,6 +78,10 @@
     <string name="keybox_feed_filtered_some">另有 %s 个通道被当前筛选条件隐藏。</string>
     <string name="keybox_feed_refresh">刷新</string>
     <string name="tools_keybox_feed_desc">从在线密钥源列出密钥通道，查看到期时间并安装其中一个。</string>
+    <string name="tools_reset_injector_config">恢复默认应用列表配置</string>
+    <string name="tools_reset_injector_config_desc">用模块默认配置覆盖当前配置，并备份原文件。已选应用会被清空，之后会自动重启注入器。</string>
+    <string name="injector_config_reset_applied">已恢复默认配置（%s 个默认应用），原配置已备份，注入器正在重启。</string>
+    <string name="injector_config_reset_reboot">已恢复默认配置（%s 个默认应用）并备份原文件，但重启注入器失败，请重启设备。</string>
     <string name="pif_fingerprint_title">伪装 PIF 指纹</string>
     <string name="pif_enable_spoofing">启用 PIF 指纹伪装</string>
     <string name="pif_zygisk_next_required">需自行安装并启用 Zygisk Next；OMK 不内置、下载或安装该模块。</string>

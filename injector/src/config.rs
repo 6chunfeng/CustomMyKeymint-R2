@@ -481,6 +481,81 @@ fn update_scoop_at_path(path: &Path, delta: ScoopDelta) -> Result<Vec<String>, S
     Ok(config.scoop)
 }
 
+const MODULE_CONFIG_NAME: &str = "injector.toml";
+const MODULE_ROOT_CANDIDATES: [&str; 2] =
+    ["/data/adb/modules/oh_my_keymint", "/data/adb/modules_update/oh_my_keymint"];
+
+#[derive(Debug, Serialize)]
+pub struct ResetReport {
+    pub reset: bool,
+    pub scoop_count: usize,
+    pub backup: String,
+    pub source: String,
+}
+
+pub fn reset_for_webui() -> Result<String, String> {
+    let template = module_template_path()?;
+    let report = reset_at_path(&config_path(), &template)?;
+    serde_json::to_string(&report).map_err(|error| error.to_string())
+}
+
+/// The injector binary lives in `<module>/libs/<abi>/inject`, so the module
+/// root is three levels up. The fixed paths cover a binary started elsewhere.
+fn module_template_path() -> Result<PathBuf, String> {
+    let mut candidates = Vec::new();
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(root) = executable.parent().and_then(Path::parent).and_then(Path::parent) {
+            candidates.push(root.join(MODULE_CONFIG_NAME));
+        }
+    }
+    for root in MODULE_ROOT_CANDIDATES {
+        candidates.push(Path::new(root).join(MODULE_CONFIG_NAME));
+    }
+    candidates
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .ok_or_else(|| "module default injector.toml not found".to_string())
+}
+
+/// Replace the live config with the module default, keeping a byte-exact
+/// backup of whatever was there. The module default is validated first so a
+/// damaged installation cannot seed an unusable config.
+fn reset_at_path(path: &Path, template: &Path) -> Result<ResetReport, String> {
+    let _write_guard = CONFIG_FILE_WRITE_LOCK.lock().map_err(|error| error.to_string())?;
+    let _directory_guard = lock_config_directory(path).map_err(|error| error.to_string())?;
+    let template_contents = fs::read_to_string(template)
+        .map_err(|error| format!("failed to read {}: {error}", template.display()))?;
+    let (config, _) = parse_versioned_config(&template_contents, false)
+        .map_err(|error| format!("module default config is invalid: {error}"))?;
+
+    let (uid, gid) = default_owner(path);
+    let mut backup = String::new();
+    if let Ok(previous) = fs::read(path) {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .unwrap_or_default();
+        let backup_path = path
+            .parent()
+            .ok_or_else(|| "config path has no parent".to_string())?
+            .join("data")
+            .join(format!("injector.toml.reset-{stamp}"));
+        atomic_replace_preserving_metadata(&backup_path, &previous, 0o600, uid, gid)
+            .map_err(|error| format!("failed to back up {}: {error}", path.display()))?;
+        backup = backup_path.display().to_string();
+    }
+
+    atomic_replace_preserving_metadata(path, template_contents.as_bytes(), 0o600, uid, gid)
+        .map_err(|error| format!("failed to write {}: {error}", path.display()))?;
+
+    Ok(ResetReport {
+        reset: true,
+        scoop_count: config.scoop.len(),
+        backup,
+        source: template.display().to_string(),
+    })
+}
+
 fn is_valid_exact_package_name(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 255

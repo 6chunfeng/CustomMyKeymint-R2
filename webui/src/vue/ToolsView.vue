@@ -19,6 +19,7 @@ import { isSecurityPatchDate } from '../security_patch'
 export type ToolEvent =
   | 'installKeybox'
   | 'fetchKeybox'
+  | 'resetInjectorConfig'
   | 'syncSecurityPatch'
   | 'restoreSecurityPatch'
   | 'customSecurityPatch'
@@ -51,7 +52,7 @@ interface ToolRow {
 const props = defineProps<{
   cli: Cli
   securityPatchBusy: BusyPatch
-  maintenanceBusy: 'gms' | 'rkp' | null
+  maintenanceBusy: 'gms' | 'rkp' | 'config' | null
   rkpIssuanceBusy: boolean
   securityPatch: string | null
 }>()
@@ -59,6 +60,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   installKeybox: []
   fetchKeybox: []
+  resetInjectorConfig: []
   syncSecurityPatch: []
   restoreSecurityPatch: []
   applySecurityPatch: [date: string]
@@ -75,6 +77,7 @@ function runTool(event: ToolEvent): void {
   switch (event) {
     case 'installKeybox': emit('installKeybox'); break
     case 'fetchKeybox': emit('fetchKeybox'); break
+    case 'resetInjectorConfig': emit('resetInjectorConfig'); break
     case 'syncSecurityPatch': emit('syncSecurityPatch'); break
     case 'restoreSecurityPatch': emit('restoreSecurityPatch'); break
     case 'spoofPif': emit('spoofPif'); break
@@ -168,6 +171,16 @@ const groups = computed<{ title: string, rows: ToolRow[] }[]>(() => [
         summary: tr('tools_keybox_feed_desc', 'List Keybox channels from the online feed, check their expiry dates, and install one.'),
       },
       {
+        key: 'config-reset',
+        event: 'resetInjectorConfig',
+        icon: Reset,
+        title: tr('tools_reset_injector_config', 'Reset app list config'),
+        summary: tr(
+          'tools_reset_injector_config_desc',
+          'Replace the current config with the module default, back up the old one, then reboot.',
+        ),
+      },
+      {
         key: 'rkp',
         sheet: 'rkp',
         icon: Lock,
@@ -213,7 +226,9 @@ const groups = computed<{ title: string, rows: ToolRow[] }[]>(() => [
 ])
 
 function isBusy(event: ToolEvent): boolean {
-  if (event === 'clearGmsCache' || event === 'repairRkp') return props.maintenanceBusy !== null
+  if (event === 'clearGmsCache' || event === 'repairRkp' || event === 'resetInjectorConfig') {
+    return props.maintenanceBusy !== null
+  }
   if (event === 'issueRkp') return props.rkpIssuanceBusy
   if (event === 'syncSecurityPatch' || event === 'restoreSecurityPatch') {
     return props.securityPatchBusy !== null
@@ -226,6 +241,7 @@ function isActiveBusy(event: ToolEvent): boolean {
     || (event === 'restoreSecurityPatch' && props.securityPatchBusy === 'restore')
     || (event === 'clearGmsCache' && props.maintenanceBusy === 'gms')
     || (event === 'repairRkp' && props.maintenanceBusy === 'rkp')
+    || (event === 'resetInjectorConfig' && props.maintenanceBusy === 'config')
     || (event === 'issueRkp' && props.rkpIssuanceBusy)
 }
 

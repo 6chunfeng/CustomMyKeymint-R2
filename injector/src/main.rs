@@ -180,6 +180,14 @@ fn handle_webui_config_command() -> Option<Result<String, String>> {
                 .map(|()| "ok".to_string());
             Some(result)
         }
+        "--webui-reset-injector-config" => {
+            if args.next().is_some() {
+                return Some(Err(
+                    "--webui-reset-injector-config does not accept arguments".to_string()
+                ));
+            }
+            Some(config::reset_for_webui())
+        }
         _ => None,
     }
 }

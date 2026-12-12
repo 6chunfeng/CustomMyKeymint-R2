@@ -66,7 +66,7 @@ const teeStatus = ref<TeeStatus>('loading')
 const securityPatch = ref<string | null>(null)
 const spoofedDevice = ref<string | null | undefined>(undefined)
 const securityPatchBusy = ref<'sync' | 'restore' | null>(null)
-const maintenanceBusy = ref<'gms' | 'rkp' | null>(null)
+const maintenanceBusy = ref<'gms' | 'rkp' | 'config' | null>(null)
 const gmsConfirmOpen = ref(false)
 const rkpOpen = ref(false)
 const rkpError = ref('')
@@ -601,6 +601,28 @@ async function repairRkp(): Promise<void> {
   }
 }
 
+async function resetInjectorConfig(): Promise<void> {
+  if (maintenanceBusy.value !== null) return
+  maintenanceBusy.value = 'config'
+  try {
+    if (isDev()) {
+      notify(i18n.t('maintenance_preview_only'))
+      return
+    }
+    const result = await cli.resetInjectorConfig()
+    try {
+      await cli.restartInjector()
+      notify(i18n.t('injector_config_reset_applied', String(result.scoopCount)))
+    } catch {
+      notify(i18n.t('injector_config_reset_reboot', String(result.scoopCount)))
+    }
+  } catch (error) {
+    notify(error instanceof Error ? error.message : String(error), true)
+  } finally {
+    maintenanceBusy.value = null
+  }
+}
+
 async function refreshRkpIssuedArtifacts(): Promise<void> {
   if (rkpListBusy.value) return
   if (isDev()) {
@@ -724,6 +746,7 @@ function onTool(event: ToolEvent): void {
   switch (event) {
     case 'installKeybox': void chooseKeybox(); break
     case 'fetchKeybox': keyboxFeedOpen.value = true; break
+    case 'resetInjectorConfig': void resetInjectorConfig(); break
     case 'syncSecurityPatch': void syncPatch(false); break
     case 'restoreSecurityPatch': void syncPatch(true); break
     case 'spoofPif': pifOpen.value = true; break
@@ -967,6 +990,7 @@ watch(rkpRemoveConfirmOpen, open => {
           @overlay-close="onToolsOverlayClose"
           @install-keybox="onTool('installKeybox')"
           @fetch-keybox="onTool('fetchKeybox')"
+          @reset-injector-config="onTool('resetInjectorConfig')"
           @sync-security-patch="onTool('syncSecurityPatch')"
           @restore-security-patch="onTool('restoreSecurityPatch')"
           @apply-security-patch="applyPatchDate"

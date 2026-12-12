@@ -639,3 +639,50 @@ fn engineer_display_tracks_explicit_user_selection_and_deny_rules() {
     config.main.enabled = false;
     assert!(!super::engineer_display_allowed(&config, 1000));
 }
+
+#[test]
+fn reset_replaces_config_with_module_default_and_backs_up_previous() {
+    let path = temp_config_path("reset-current");
+    let template = temp_config_path("reset-template");
+    let previous = concat!(
+        "version = 1\n",
+        "scoop = [\n",
+        "  \"com.user.app\",\n",
+        "]\n",
+        "[stealth]\n",
+        "logcat_disguise = true\n",
+    );
+    let default_contents = concat!(
+        "version = 1\n",
+        "scoop = [\n",
+        "  \"com.google.android.gms\",\n",
+        "]\n\n",
+        "[main]\n",
+        "enabled = true\n",
+    );
+    fs::write(&path, previous).expect("write current config");
+    fs::write(&template, default_contents).expect("write module default");
+
+    let report = reset_at_path(&path, &template).expect("reset should succeed");
+    assert!(report.reset);
+    assert_eq!(report.scoop_count, 1);
+    assert!(!report.backup.is_empty());
+    assert_eq!(fs::read_to_string(&path).expect("read reset config"), default_contents);
+
+    let backup = PathBuf::from(&report.backup);
+    assert_eq!(fs::read_to_string(&backup).expect("read backup"), previous);
+    let _ = fs::remove_file(backup);
+}
+
+#[test]
+fn reset_refuses_invalid_module_default_and_keeps_current_config() {
+    let path = temp_config_path("reset-bad-current");
+    let template = temp_config_path("reset-bad-template");
+    let previous = "version = 1\nscoop = []\n";
+    fs::write(&path, previous).expect("write current config");
+    fs::write(&template, "[stealth]\nlogcat_disguise = true\n")
+        .expect("write invalid module default");
+
+    assert!(reset_at_path(&path, &template).is_err());
+    assert_eq!(fs::read_to_string(&path).expect("read untouched config"), previous);
+}

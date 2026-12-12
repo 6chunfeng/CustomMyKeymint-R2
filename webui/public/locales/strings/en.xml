@@ -78,6 +78,10 @@
     <string name="keybox_feed_filtered_some">%s channel(s) hidden by the current filter.</string>
     <string name="keybox_feed_refresh">Refresh</string>
     <string name="tools_keybox_feed_desc">List Keybox channels from the online feed, check their expiry dates, and install one.</string>
+    <string name="tools_reset_injector_config">Reset app list config</string>
+    <string name="tools_reset_injector_config_desc">Replace the current config with the module default and back up the old one. All selected apps are cleared; the injector restarts automatically.</string>
+    <string name="injector_config_reset_applied">Restored the default config with %s app(s). The previous config was backed up; the injector is restarting.</string>
+    <string name="injector_config_reset_reboot">Restored the default config with %s app(s) and backed up the old one, but the injector restart failed. Reboot the device.</string>
     <string name="pif_fingerprint_title">Spoof PIF fingerprint</string>
     <string name="pif_enable_spoofing">Enable PIF fingerprint spoofing</string>
     <string name="pif_zygisk_next_required">Install and enable Zygisk Next separately. OMK does not bundle, download, or install it.</string>
