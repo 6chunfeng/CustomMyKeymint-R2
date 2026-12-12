@@ -663,7 +663,7 @@ fn reset_replaces_config_with_module_default_and_backs_up_previous() {
     fs::write(&*path, previous).expect("write current config");
     fs::write(&*template, default_contents).expect("write module default");
 
-    let report = reset_at_path(&*path, &*template).expect("reset should succeed");
+    let report = reset_at_path(&path, &template).expect("reset should succeed");
     assert!(report.reset);
     assert_eq!(report.scoop_count, 1);
     assert!(!report.backup.is_empty());
@@ -683,6 +683,6 @@ fn reset_refuses_invalid_module_default_and_keeps_current_config() {
     fs::write(&*template, "[stealth]\nlogcat_disguise = true\n")
         .expect("write invalid module default");
 
-    assert!(reset_at_path(&*path, &*template).is_err());
+    assert!(reset_at_path(&path, &template).is_err());
     assert_eq!(fs::read_to_string(&*path).expect("read untouched config"), previous);
 }
