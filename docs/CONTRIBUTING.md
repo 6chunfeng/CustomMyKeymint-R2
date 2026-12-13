@@ -136,9 +136,13 @@ Batch atomic writes depend on the filesystem's runtime capabilities; unsupported
 filesystems retain the regular SQLite commit path. The database retains
 `synchronous=EXTRA`. These build options do not disable durability checks.
 
-Generate KernelSU `changelog.md` and `update.json` with
-`scripts/update_release_metadata.py --release-json <GitHub-release.json>
---version-code <packaged-versionCode> --output-dir <metadata-checkout>`.
+The `publish` job in `.github/workflows/ci.yml` regenerates the `changelog`
+branch metadata on every tag: `scripts/update_module_manifest.py` writes
+`update.json`, and `scripts/update_changelog.py` prepends the tag's commit
+subjects to `changelog.md`; internal subjects such as `fix(ci)`, `ci`, `chore`,
+`test`, `docs` and `build(deps)` are filtered out. A section that already
+exists for the tag is left untouched, so a section can be written by hand
+before tagging.
 The generator writes UTF-8 without a BOM and uses LF newlines. When passing
 these files to Git from Python, use byte input (for example, `read_bytes()`)
 or explicitly set `encoding="utf-8"`; host-locale subprocess text encoding
