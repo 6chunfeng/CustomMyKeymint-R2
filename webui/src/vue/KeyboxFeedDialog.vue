@@ -29,6 +29,9 @@ const busyId = ref<number | null>(null)
 /// Earliest expiry the user is willing to accept, as `YYYY-MM-DD`.
 const notBefore = ref('')
 const hideExpired = ref(true)
+const autoUpdateEnabled = ref(false)
+const autoUpdateLoading = ref(false)
+const autoUpdateBusy = ref(false)
 let generation = 0
 
 const title = computed(() => i18n.t('keybox_feed_title'))
@@ -88,6 +91,34 @@ async function load(): Promise<void> {
   }
 }
 
+async function loadAutoUpdateSetting(): Promise<void> {
+  if (isDev()) return
+  autoUpdateLoading.value = true
+  try {
+    autoUpdateEnabled.value = await props.cli.getAutoKeyboxUpdate()
+  } catch (reason) {
+    emit('notify', reason instanceof Error ? reason.message : String(reason), true)
+  } finally {
+    autoUpdateLoading.value = false
+  }
+}
+
+async function setAutoUpdate(enabled: boolean): Promise<void> {
+  if (autoUpdateBusy.value || isDev()) return
+  autoUpdateBusy.value = true
+  try {
+    await props.cli.setAutoKeyboxUpdate(enabled)
+    autoUpdateEnabled.value = enabled
+    emit('notify', i18n.t(enabled
+      ? 'keybox_feed_auto_update_enabled'
+      : 'keybox_feed_auto_update_disabled'))
+  } catch (reason) {
+    emit('notify', reason instanceof Error ? reason.message : String(reason), true)
+  } finally {
+    autoUpdateBusy.value = false
+  }
+}
+
 async function install(channel: KeyboxFeedChannel): Promise<void> {
   if (busyId.value !== null || isDev()) return
   busyId.value = channel.id
@@ -117,6 +148,7 @@ watch(() => props.modelValue, open => {
   if (open) {
     notBefore.value = ''
     void load()
+    void loadAutoUpdateSetting()
   } else {
     generation++
   }
@@ -135,6 +167,14 @@ watch(() => props.modelValue, open => {
     </template>
     <div class="keybox-feed" :aria-busy="loading || busyId !== null">
       <p class="keybox-feed-note">{{ i18n.t('keybox_feed_desc') }}</p>
+
+      <MiuixCard press-feedback="none">
+        <MiuixSwitchPreference :model-value="autoUpdateEnabled"
+          :disabled="autoUpdateLoading || autoUpdateBusy || isDev()"
+          :title="i18n.t('keybox_feed_auto_update')"
+          :summary="i18n.t('keybox_feed_auto_update_desc')"
+          @update:model-value="setAutoUpdate" />
+      </MiuixCard>
 
       <div class="keybox-feed-toolbar">
         <label class="keybox-feed-date">

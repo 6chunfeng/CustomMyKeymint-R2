@@ -91,6 +91,7 @@ configuration change, privately back up:
 - `/data/misc/keystore/omk/config.toml`
 - `/data/misc/keystore/omk/injector.toml`
 - `/data/misc/keystore/omk/keybox.xml`
+- `/data/misc/keystore/omk/keybox_strongbox.xml`, if present
 - `/data/misc/keystore/omk/data/`
 
 Treat the backup like a password. It can contain private keys and device
@@ -171,13 +172,16 @@ system picker cannot be opened, the WebUI falls back to its shared-storage
 browser. It does not change `[crypto]`, device identity, or unrelated
 configuration settings.
 
-**Fetch Keybox** is an optional network action. It contacts a third-party Keybox
-feed over HTTPS and lists the channels that feed publishes together with each
-channel's expiry date; the WebUI can filter that list by date and hide expired
-channels. Installing a channel downloads its `keybox.xml`, verifies the sha256
-the feed publishes for it, and only then replaces the active Keybox through the
-same local install path. The feed is not operated by OMK, is never consulted
-implicitly, and a failed request leaves the active Keybox unchanged.
+**Fetch Keybox** lists the third-party feed's channels over HTTPS. You can
+install a channel manually, or enable automatic updates in the same panel.
+Automatic updates are opt-in. The background checker runs at most every six
+hours and only tries an update when the active Keybox is invalid or its earliest
+certificate expires within 30 days. It skips stale feeds, incomplete or expired
+channels, and candidates without at least 30 days of remaining validity. The
+downloaded file must match the feed's sha256 and pass Keybox validation before
+it replaces the active file. Automatic update state is stored in
+`/data/misc/keystore/omk/data/auto_keybox.json`. The feed is operated by a third
+party, not OMK.
 
 The Home page checks every certificate serial number in the active Keybox
 against Google's attestation status list. The validated local cache is used for
@@ -342,14 +346,16 @@ is preserved, defaulting to `32` when absent. The Build path writes it to
 for `ro.product.first_api_level`. The running `Build.VERSION.SDK_INT` is not
 changed, and other API-level properties are not broadly rewritten.
 
-The independent **Spoof Build (Play Store)** option defaults to off. When enabled,
+The independent **Spoof Build (Play Store)** option defaults to on for new
+profiles. When enabled,
 it changes all 12 profile string fields in `com.android.vending` and its named
 `:...` children: manufacturer, model, fingerprint, brand, product, device,
 release, build ID, incremental version, type, tags, and security patch. It does
 not change their launch SDK, running SDK, or native properties, even when either
 GMS option is enabled. This option does not require either GMS option to be
 enabled, and all three can be enabled together. Configurations without the
-option keep it disabled.
+option keep it disabled. New downloads and imports turn it on by default;
+existing saved profiles without the option remain off.
 The helper ends both
 process families after a successful change so a new
 process can read the file. This action does not change global system
@@ -365,6 +371,10 @@ the separate PlayIntegrityFix module or
 provide its provider/signature spoofing. Desktop browser previews use labelled
 sample data and do not apply settings to a phone. A saved profile or successful
 property hook does not establish a passing Play Integrity verdict.
+
+The same panel can import a local `.pif.prop` or JSON profile. The import is
+validated before it replaces the current profile. When you change only the
+spoofing switches, Apply preserves the selected or imported fingerprint.
 
 A general Play Integrity checker application is not one of the target
 processes. Its own `Build.FINGERPRINT` display can therefore remain the device
@@ -452,6 +462,13 @@ The keybox watcher loads a successful replacement automatically, so a restart
 is normally unnecessary. Replacing the keybox preserves ordinary application
 signing keys, including passkey credentials; only dedicated `ATTEST_KEY`
 entries tied to the previous keybox are retired. Check `keymint.log` afterward.
+
+StrongBox can use the optional
+`/data/misc/keystore/omk/keybox_strongbox.xml`. If that file is absent,
+StrongBox follows the TEE keybox. The WebUI import and local RKP publication
+change the TEE file only. Keep a separate StrongBox file valid for the
+StrongBox hardware and preserve its `keystore:keystore` ownership and `0600`
+permissions. Removing it returns StrongBox to the TEE identity.
 
 ### Why does a detector say that the certificate is expired or revoked?
 

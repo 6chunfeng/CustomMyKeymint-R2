@@ -1,13 +1,16 @@
 //! Online Keybox feed.
 //!
 //! The module does not own this service: it is an optional vendor endpoint the
-//! user reaches explicitly from the WebUI. Every request goes through the
-//! shared hardened downloader (`webui_http`), so the same HTTPS-only,
-//! allowlisted, size-limited, redirect-bounded rules apply. Nothing here is
-//! consulted by KeyMint itself; a fetched Keybox is installed through
-//! [`keybox::install_keybox_xml`], which re-validates the XML.
+//! user reaches from the WebUI or enables for a bounded automatic refresh.
+//! Every request uses the shared hardened downloader (`webui_http`), with
+//! HTTPS-only, allowlisted, size-limited, redirect-bounded rules. Feed state is
+//! not consulted during KeyMint request processing. A fetched Keybox is
+//! installed through [`keybox::install_keybox_xml`], which revalidates the XML.
 
-use std::time::Duration;
+use std::{
+    fs,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -33,6 +36,9 @@ const MAX_FEED_BYTES: usize = 64 * 1024;
 const MAX_FEED_CHANNELS: usize = 64;
 const FEED_TIMEOUT: Duration = Duration::from_secs(20);
 const FEED_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const AUTO_UPDATE_WINDOW_SECS: i64 = 30 * 24 * 60 * 60;
+const AUTO_UPDATE_STATE_PATH: &str = "/data/misc/keystore/omk/data/auto_keybox.json";
+const MAX_AUTO_UPDATE_STATE_BYTES: usize = 1024;
 
 #[derive(Debug, Deserialize)]
 struct FeedStatus {
@@ -91,6 +97,42 @@ struct FeedInstallView {
     name: String,
     sha256: String,
     bytes: usize,
+}
+
+#[derive(Serialize)]
+struct AutoUpdateView {
+    updated: bool,
+    reason: &'static str,
+    channel_id: Option<i64>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AutoUpdateState {
+    enabled: bool,
+    generation: u64,
+    #[serde(default, rename = "last_attempt_at")]
+    _last_attempt_at: u64,
+}
+
+fn auto_update_enabled(generation: u64) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(AUTO_UPDATE_STATE_PATH) else {
+        return false;
+    };
+    if !metadata.file_type().is_file() || metadata.len() > MAX_AUTO_UPDATE_STATE_BYTES as u64 {
+        return false;
+    }
+    let Ok(contents) = fs::read(AUTO_UPDATE_STATE_PATH) else {
+        return false;
+    };
+    if contents.len() > MAX_AUTO_UPDATE_STATE_BYTES {
+        return false;
+    }
+    let Ok(state) = serde_json::from_slice::<AutoUpdateState>(&contents) else {
+        return false;
+    };
+    state.enabled && state.generation == generation
 }
 
 /// One `{id}|{name}|{url}|{sha256}|{flag}` row of the list response.
@@ -160,7 +202,12 @@ fn parse_expiry(text: &str) -> (String, Option<i64>) {
     else {
         return (String::new(), None);
     };
-    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if parts.next().is_some()
+        || !(1970..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || day < 1
+        || day > days_in_month(year, month)
+    {
         return (String::new(), None);
     }
     let date = format!("{year:04}-{month:02}-{day:02}");
@@ -173,6 +220,16 @@ fn parse_expiry(text: &str) -> (String, Option<i64>) {
     }
     let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60;
     (date, Some(seconds * 1_000))
+}
+
+fn days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 400 == 0 || (year % 4 == 0 && year % 100 != 0) => 29,
+        2 => 28,
+        _ => 0,
+    }
 }
 
 /// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant).
@@ -195,13 +252,101 @@ fn parse_status(body: &str) -> Result<FeedStatus> {
     if parsed.channels.len() > MAX_FEED_CHANNELS {
         bail!("Keybox feed returned too many channels");
     }
+    let mut ids = std::collections::BTreeSet::new();
+    if parsed.channels.iter().any(|channel| channel.id <= 0 || !ids.insert(channel.id)) {
+        bail!("Keybox feed contains an invalid or duplicate channel id");
+    }
     Ok(parsed)
+}
+
+fn select_auto_update_channel(channels: &[FeedStatusChannel], minimum_expiry: i64) -> Option<i64> {
+    channels
+        .iter()
+        .filter(|channel| !channel.incomplete.unwrap_or(false))
+        .filter_map(|channel| {
+            let (_, expiry_ms) = parse_expiry(&channel.expires);
+            let expiry = expiry_ms? / 1_000;
+            (expiry >= minimum_expiry).then_some((expiry, channel.id))
+        })
+        .max()
+        .map(|(_, id)| id)
+}
+
+fn auto_update_view(
+    updated: bool,
+    reason: &'static str,
+    channel_id: Option<i64>,
+    name: Option<String>,
+) -> Result<String> {
+    serde_json::to_string(&AutoUpdateView { updated, reason, channel_id, name })
+        .context("failed to serialize the automatic Keybox update result")
+}
+
+/// Refresh an invalid Keybox or one whose earliest certificate expires within
+/// 30 days. Stale feeds, incomplete channels, and candidates without enough
+/// remaining certificate validity are never installed.
+pub fn auto_update_json(generation: u64) -> Result<String> {
+    if unsafe { libc::geteuid() } != 0 {
+        bail!("automatic Keybox update requires root");
+    }
+    if !auto_update_enabled(generation) {
+        return auto_update_view(false, "disabled", None, None);
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .context("system clock is before the Unix epoch")?
+        .as_secs() as i64;
+    let minimum_expiry = now.saturating_add(AUTO_UPDATE_WINDOW_SECS);
+    let current_contents = match fs::read(keybox::KEYBOX_PATH) {
+        Ok(contents) => Some(contents),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error).context("failed to read the active Keybox"),
+    };
+    let current_expiry = current_contents
+        .as_deref()
+        .and_then(|contents| keybox::minimum_keybox_certificate_expiry(contents).ok().flatten());
+    if current_expiry.is_some_and(|expiry| expiry > minimum_expiry) {
+        return auto_update_view(false, "not_due", None, None);
+    }
+
+    let (_, body) = fetch(FEED_STATUS_ROUTE, "Keybox feed status", MAX_FEED_BYTES)?;
+    let status = parse_status(&body)?;
+    if status.stale {
+        return auto_update_view(false, "stale_feed", None, None);
+    }
+    let channel_id = select_auto_update_channel(&status.channels, minimum_expiry)
+        .context("Keybox feed has no complete channel with a sufficiently long validity")?;
+    let (row, contents) = download_channel(channel_id)?;
+    let actual_expiry = keybox::minimum_keybox_certificate_expiry(contents.as_bytes())?
+        .context("automatically selected Keybox has no certificates")?;
+    if actual_expiry < minimum_expiry {
+        bail!("automatically selected Keybox certificate expiry does not match the feed");
+    }
+    keybox::validate_auto_update_keybox(contents.as_bytes(), minimum_expiry)?;
+
+    if current_contents.as_deref().is_some_and(|current| sha256_hex(current) == row.sha256) {
+        return auto_update_view(false, "unchanged", Some(channel_id), Some(row.name));
+    }
+
+    if !auto_update_enabled(generation) {
+        return auto_update_view(false, "disabled", None, None);
+    }
+
+    if !keybox::install_keybox_xml_if_unchanged(
+        contents.as_bytes(),
+        current_contents.as_deref(),
+        || auto_update_enabled(generation),
+    )? {
+        return auto_update_view(false, "active_keybox_changed", None, None);
+    }
+    auto_update_view(true, "updated", Some(channel_id), Some(row.name))
 }
 
 /// Split the list response into its `key=value` header block and its rows.
 fn parse_list(body: &str) -> Result<Vec<FeedRow>> {
     let mut status = None;
     let mut rows = Vec::new();
+    let mut ids = std::collections::BTreeSet::new();
     let mut in_body = false;
     for line in body.lines() {
         if !in_body {
@@ -223,6 +368,9 @@ fn parse_list(body: &str) -> Result<Vec<FeedRow>> {
         let Ok(id) = fields[0].trim().parse::<i64>() else {
             continue;
         };
+        if id <= 0 || !ids.insert(id) {
+            bail!("Keybox feed list contains an invalid or duplicate channel id");
+        }
         let url = fields[2].trim();
         let sha256 = fields[3].trim().to_ascii_lowercase();
         if url.is_empty() || sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -276,25 +424,8 @@ pub fn install_json(id: i64) -> Result<String> {
     if id <= 0 {
         bail!("Keybox channel id must be positive");
     }
-    let route = format!("{FEED_LIST_ROUTE}?id={id}");
-    let (_, body) = fetch(&route, "Keybox feed list", MAX_FEED_BYTES)?;
-    let row = parse_list(&body)?
-        .into_iter()
-        .find(|row| row.id == id)
-        .with_context(|| format!("Keybox feed has no channel {id}"))?;
-
-    let requested: Uri = row.url.parse().context("Keybox feed download URL is invalid")?;
-    let contents = webui_http::download_https_utf8_with_headers(
-        requested,
-        &policy("Keybox file", keybox::MAX_KEYBOX_XML_BYTES),
-        is_feed_uri,
-        &[(FEED_TOKEN_HEADER, FEED_TOKEN)],
-    )?;
-
-    let digest = sha256_hex(contents.as_bytes());
-    if digest != row.sha256 {
-        bail!("Keybox file digest does not match the published sha256");
-    }
+    let (row, contents) = download_channel(id)?;
+    let digest = row.sha256;
 
     keybox::install_keybox_xml(contents.as_bytes())
         .context("failed to install the fetched Keybox")?;
@@ -304,6 +435,29 @@ pub fn install_json(id: i64) -> Result<String> {
         bytes: contents.len(),
     })
     .context("failed to serialize the Keybox install result")
+}
+
+fn download_channel(id: i64) -> Result<(FeedRow, String)> {
+    if id <= 0 {
+        bail!("Keybox channel id must be positive");
+    }
+    let route = format!("{FEED_LIST_ROUTE}?id={id}");
+    let (_, body) = fetch(&route, "Keybox feed list", MAX_FEED_BYTES)?;
+    let row = parse_list(&body)?
+        .into_iter()
+        .find(|row| row.id == id)
+        .with_context(|| format!("Keybox feed has no channel {id}"))?;
+    let requested: Uri = row.url.parse().context("Keybox feed download URL is invalid")?;
+    let contents = webui_http::download_https_utf8_with_headers(
+        requested,
+        &policy("Keybox file", keybox::MAX_KEYBOX_XML_BYTES),
+        is_feed_uri,
+        &[(FEED_TOKEN_HEADER, FEED_TOKEN)],
+    )?;
+    if sha256_hex(contents.as_bytes()) != row.sha256 {
+        bail!("Keybox file digest does not match the published sha256");
+    }
+    Ok((row, contents))
 }
 
 #[cfg(test)]
@@ -323,6 +477,8 @@ mod tests {
         assert_eq!(parse_expiry("2026-12-11"), ("2026-12-11".to_string(), None));
         assert_eq!(parse_expiry("2026-12-11 25:00"), ("2026-12-11".to_string(), None));
         assert_eq!(parse_expiry("not a date"), (String::new(), None));
+        assert_eq!(parse_expiry("2026-02-30 12:00"), (String::new(), None));
+        assert_eq!(parse_expiry("2024-02-29 12:00").0, "2024-02-29");
     }
 
     #[test]
@@ -349,6 +505,36 @@ mod tests {
     fn list_parsing_skips_rows_without_a_usable_digest() {
         let body = "status=0\n\n1|k1|https://hq1026.top/f/keybox.xml|deadbeef|1\n";
         assert!(parse_list(body).unwrap().is_empty());
+    }
+
+    #[test]
+    fn list_parsing_rejects_duplicate_channel_ids() {
+        let digest = "d764901b863c9d6b59941fed7accab275a81805c3a040e15b1dba7920e790429";
+        let body = format!(
+            "status=0\n\n1|first|https://hq1026.top/one|{digest}\n1|second|https://hq1026.top/two|{digest}\n"
+        );
+        assert!(parse_list(&body).is_err());
+    }
+
+    #[test]
+    fn automatic_selection_skips_incomplete_and_short_lived_channels() {
+        let channels: Vec<FeedStatusChannel> = serde_json::from_str(
+            r#"[
+                {"id":1,"expires":"2026-12-11 02:05","incomplete":true},
+                {"id":2,"expires":"2026-12-20 02:05"},
+                {"id":3,"expires":"2027-01-01 02:05"},
+                {"id":4,"expires":"2027-02-01 02:05"}
+            ]"#,
+        )
+        .unwrap();
+        let (_, minimum_expiry) = parse_expiry("2026-12-01 00:00");
+        assert_eq!(select_auto_update_channel(&channels, minimum_expiry.unwrap() / 1_000), Some(4));
+    }
+
+    #[test]
+    fn status_rejects_duplicate_channel_ids() {
+        let body = r#"{"status":0,"channels":[{"id":1},{"id":1}]}"#;
+        assert!(parse_status(body).is_err());
     }
 
     #[test]

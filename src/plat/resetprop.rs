@@ -731,6 +731,7 @@ fn helper_loop(stream: UnixStream, command: Option<ResetpropCommand>) -> Result<
 fn start_auto_targets_monitor() {
     start_injector_monitor("--auto-targets-watch", "omk-app-monitor");
     start_injector_monitor("--soter-watch", "omk-soter-monitor");
+    start_injector_monitor("--auto-keybox-watch", "omk-keybox-monitor");
 }
 
 fn start_injector_monitor(command: &'static str, name: &'static str) {

@@ -133,8 +133,10 @@ output without log4rs configuration-file parsers or built-in rolling appenders.
 The generated Cargo configuration sets `LIBSQLITE3_FLAGS` to
 `-DSQLITE_ENABLE_BATCH_ATOMIC_WRITE -Dfdatasync=fdatasync` for bundled SQLite.
 Batch atomic writes depend on the filesystem's runtime capabilities; unsupported
-filesystems retain the regular SQLite commit path. The database retains
-`synchronous=EXTRA`. These build options do not disable durability checks.
+filesystems retain the regular SQLite commit path. The database uses
+`synchronous=FULL`, which fsyncs each committed transaction without the extra
+journal-directory sync performed by `EXTRA`. These build options do not disable
+transaction durability checks.
 
 The `publish` job in `.github/workflows/ci.yml` regenerates the `changelog`
 branch metadata on every tag: `scripts/update_module_manifest.py` writes

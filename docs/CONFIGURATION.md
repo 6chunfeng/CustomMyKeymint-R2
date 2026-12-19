@@ -163,6 +163,14 @@ a downward drag, or Android Back dismisses a sheet without leaving Tools. A row
 shows a progress indicator while its action runs, and a sheet row is disabled
 only when all of its actions are busy.
 
+The **Fetch Keybox** panel keeps manual channel selection and can enable
+background automatic updates. When enabled, OMK checks no more often than every
+six hours and only updates an invalid Keybox or one whose earliest certificate
+expires within 30 days. It uses a fresh feed and skips incomplete or expired
+channels. The feed digest and downloaded certificate dates are validated before
+the file is replaced. The opt-in state is stored at
+`/data/misc/keystore/omk/data/auto_keybox.json`.
+
 The main package picker shows user applications in separate **Selected package
 names** and **Unselected package names** sections. System applications,
 including Android overlays, are managed through **More > Add system apps**.
@@ -368,10 +376,28 @@ downloads a Pixel device list from
 `KOWX712/PlayIntegrityFix`'s `bot/device_list.json`, then downloads the selected
 `bot/device_prop/<product>.prop`. The upstream bot refreshes these records
 daily from Google's Android preview pages, Android Flash Tool Canary metadata,
-and Pixel security bulletin. The helper first tries the exact GitHub Raw path
-and then the exact jsDelivr path. It does not run the upstream Autopif shell
-script and does not require a device-provided `curl`, `wget`, or shell download
-tool.
+and Pixel security bulletin. The helper tries the exact jsDelivr path, GitHub
+Raw path, and a fixed Raw mirror in that order. It does not run the upstream
+Autopif shell script and does not require a device-provided `curl`, `wget`, or
+shell download tool.
+Selecting **Random** chooses a concrete product from the loaded catalog and
+avoids the currently selected product when another one is available.
+
+The same action can import a local `.pif.prop` or JSON profile through the file
+picker. Imports are limited to 64 KiB. Text profiles can contain `#` comments
+and the Build Fields, System Properties, and Advanced Settings sections used
+by PlayIntegrityFix-style custom profiles. JSON accepts uppercase field names
+or canonical OMK lowercase names. Imports require `FINGERPRINT`,
+`MANUFACTURER`, `MODEL`, and `SECURITY_PATCH`. Optional
+`DEVICE_INITIAL_SDK_INT` or `ro.product.first_api_level` supplies the launch
+SDK. Recognized Build fields and Android properties are checked for agreement
+with the fingerprint. Enabled `spoofProvider`, `spoofSignature`,
+`spoofVendingSdk`, and `spoofVendingFinger` options are rejected. File values
+for `spoofBuild`, `spoofProps`, and `spoofVendingBuild` override the matching
+WebUI switches. Omitted values preserve the current switches. Unrecognized
+scalar fields are ignored; non-scalar JSON values are rejected. Imported
+profiles use the same validation, atomic save, read-back, and target-process
+refresh as downloaded profiles.
 
 The native helper accepts only the fixed feed paths, validates every catalog
 entry, requires `FINGERPRINT`, `MANUFACTURER`, `MODEL`, and `SECURITY_PATCH`
@@ -379,7 +405,7 @@ in a profile, and accepts optional `DEVICE_INITIAL_SDK_INT` launch-SDK metadata
 as a positive 32-bit decimal integer. Unknown keys, duplicate keys, and missing
 required fields are rejected. The launch-SDK metadata is retained in the profile;
 when absent, the product's initial API level defaults to `32`, following
-PlayIntegrityFix `v4.9-inject-s`. Native property spoofing uses that value for
+PlayIntegrityFix `v4.10-inject-s`. Native property spoofing uses that value for
 `ro.product.first_api_level` and `32` for `ro.board.first_api_level`, without
 overriding other API-level properties. GMS Build spoofing writes the same
 launch-SDK value to the integer `Build.VERSION.DEVICE_INITIAL_SDK_INT` field.
@@ -416,18 +442,23 @@ The complete candidate is atomically stored at
 failed write leaves the previous profile unchanged. The WebUI controls Java
 Build spoofing and native property spoofing independently for Google Play
 services through **Spoof Build** and **Spoof Props**; both default to on.
-A separate **Spoof Build (Play Store)** switch defaults to off and applies all
+A separate **Spoof Build (Play Store)** switch defaults to on for new profiles
+and applies all
 12 string fields listed above and the three derived type flags inside the Play
 Store, including model, product, device, fingerprint, release, build ID, and
 security patch. It does not change the store's launch SDK, running SDK, or
 native properties, and is independent
 of the two GMS switches. All three switches can be enabled together.
-Changes take effect only after Apply succeeds. Turning off the main switch
+Changes take effect only after Apply succeeds. When the selected device has not
+changed, Apply updates only the three switches and preserves the active
+fingerprint, including an imported profile. Selecting a device or Random
+downloads and applies that product's profile. Turning off the main switch
 removes the profile. The profile uses schema version 2; canonical version-1
-profiles remain readable without a rewrite and default to both paths enabled.
-The optional `spoof_vending_build` boolean defaults to false and is omitted
-from canonical JSON when false. Profiles without this option leave Play Store
-spoofing disabled.
+profiles remain readable without a rewrite and default to both GMS paths enabled.
+New downloaded and imported profiles default Play Store spoofing to on, and an
+enabled session defaults the switch to on while the profile is disabled.
+Existing profiles that omit `spoof_vending_build` keep it off. The option is
+omitted from canonical JSON when false and written explicitly when true.
 Version-2 profiles require the matching Zygisk payload; reboot after installing
 an updated module before applying the new options.
 This state file is not part of either OMK TOML schema. OMK packages its own
@@ -509,6 +540,23 @@ algorithm identifier is restored into the SEC1 parameters.
 The reload preserves ordinary application signing keys, including passkey
 credentials. Only dedicated `ATTEST_KEY` entries tied to the previous keybox
 are retired.
+
+### Independent StrongBox keybox
+
+TEE uses `/data/misc/keystore/omk/keybox.xml`. StrongBox can use the optional
+`/data/misc/keystore/omk/keybox_strongbox.xml`. It must contain a valid
+StrongBox attestation-signing private key and matching certificate chain with
+at least one complete RSA or EC entry. A certificate chain alone is
+insufficient. When the optional file is absent, StrongBox follows the TEE
+keybox. Both files are watched for changes, and removing the optional file
+restores the TEE identity for StrongBox. Invalid updates keep the last valid
+StrongBox override active until the file is removed. The file is not created
+automatically. Use an atomic replacement and preserve `keystore:keystore`
+ownership, mode `0600`, and the existing keystore-data SELinux context.
+
+The WebUI keybox import and local RKP publication update the TEE file only.
+Maintain the optional StrongBox file separately with `keystore:keystore`
+ownership, mode `0600`, and the existing keystore-data SELinux context.
 
 ## `config.toml`
 
@@ -699,9 +747,14 @@ total calls to a hardware timing interval, or guarantee a detector result.
 
 #### `retire_stale_keybox_bound_keys`
 
-When `true`, changing the active `keybox.xml` retires dedicated `ATTEST_KEY`
-entries bound to the previous keybox identity. The default is `true`. Ordinary
+When `true`, changing a keybox retires dedicated `ATTEST_KEY` entries bound to
+the previous identity for that security level. The default is `true`. Ordinary
 application signing keys, including passkey credentials, are retained.
+
+TEE and StrongBox identities are tracked separately when an optional
+`keybox_strongbox.xml` is present. Without that file, StrongBox follows the TEE
+keybox identity. The first valid scan records the identity for each level.
+Retirement starts after a later scan detects a changed identity.
 
 Set it to `false` only when dedicated attestation keys must remain stored across
 keybox changes. This does not replace their existing certificate identity with

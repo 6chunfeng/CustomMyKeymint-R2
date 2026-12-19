@@ -8,6 +8,7 @@ use nix::unistd::Pid;
 
 use crate::android::hardware::security::keymint::SecurityLevel::SecurityLevel;
 
+mod auto_keybox;
 mod auto_targets;
 pub mod config;
 pub mod filter;
@@ -129,6 +130,33 @@ fn handle_webui_config_command() -> Option<Result<String, String>> {
                     .map_err(|error| format!("{error:#}")),
             )
         }
+        "--webui-get-auto-keybox-update" => {
+            if args.next().is_some() {
+                return Some(
+                    Err("--webui-get-auto-keybox-update does not accept arguments".into()),
+                );
+            }
+            Some(
+                auto_keybox::status()
+                    .and_then(|state| Ok(serde_json::to_string(&state)?))
+                    .map_err(|error| format!("{error:#}")),
+            )
+        }
+        "--webui-set-auto-keybox-update" => {
+            let enabled = match args.next().as_deref() {
+                Some("0") => false,
+                Some("1") => true,
+                _ => return Some(Err("--webui-set-auto-keybox-update requires 0 or 1".into())),
+            };
+            if args.next().is_some() {
+                return Some(Err("--webui-set-auto-keybox-update accepts one argument".into()));
+            }
+            Some(
+                auto_keybox::set_enabled(enabled)
+                    .and_then(|state| Ok(serde_json::to_string(&state)?))
+                    .map_err(|error| format!("{error:#}")),
+            )
+        }
         "--webui-update-scoop" => {
             let Some(encoded) = args.next() else {
                 return Some(Err("--webui-update-scoop requires a base64 JSON delta".into()));
@@ -212,6 +240,18 @@ fn main() {
         logging::init_logger_fallback(LevelFilter::Warn);
         if let Err(error) = auto_targets::run_watcher() {
             eprintln!("automatic app selection watcher failed: {error:#}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--auto-keybox-watch") {
+        if std::env::args().count() != 2 {
+            eprintln!("--auto-keybox-watch does not accept arguments");
+            std::process::exit(2);
+        }
+        logging::init_logger_fallback(LevelFilter::Warn);
+        if let Err(error) = auto_keybox::run_watcher() {
+            eprintln!("automatic Keybox update watcher failed: {error:#}");
             std::process::exit(2);
         }
         return;

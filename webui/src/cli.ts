@@ -14,6 +14,7 @@ type HelperPaths = { abi: SupportedAbi, inject: string, keymint: string }
 const KEYBOX_BASE64_CHUNK_BYTES = 48 * 1024
 const MAX_BULLETIN_BYTES = 2 * 1024 * 1024
 const MAX_PIF_CATALOG_BYTES = 64 * 1024
+const MAX_PIF_IMPORT_BYTES = 64 * 1024
 const MAX_PIF_STATE_BYTES = 2 * 1024
 const MAX_DIAGNOSTICS_JSON_BYTES = 8 * 1024
 const MAX_KEYBOX_INSPECTOR_JSON_BYTES = 32 * 1024
@@ -960,6 +961,25 @@ export class Cli {
     }
   }
 
+  async getAutoKeyboxUpdate(): Promise<boolean> {
+    const output = await this.#runInject(['--webui-get-auto-keybox-update'])
+    const state = parseCanonicalJson(output, 'automatic Keybox update')
+    if (!isRecord(state) || !hasOnlyKeys(state, ['enabled']) || typeof state.enabled !== 'boolean') {
+      throw new Error('OMK returned an invalid automatic Keybox update state')
+    }
+    return state.enabled
+  }
+
+  async setAutoKeyboxUpdate(enabled: boolean): Promise<void> {
+    const output = await this.#runInject([
+      '--webui-set-auto-keybox-update', enabled ? '1' : '0',
+    ])
+    const state = parseCanonicalJson(output, 'automatic Keybox update')
+    if (!isRecord(state) || state.enabled !== enabled) {
+      throw new Error('Automatic Keybox update was not saved')
+    }
+  }
+
   async installKeybox(contents: Uint8Array): Promise<void> {
     if (contents.byteLength > MAX_KEYBOX_XML_BYTES) {
       throw new Error(`keybox.xml exceeds the ${MAX_KEYBOX_XML_BYTES} byte limit`)
@@ -1143,7 +1163,7 @@ export class Cli {
     product: string,
     spoofBuild = true,
     spoofProps = true,
-    spoofVendingBuild = false,
+    spoofVendingBuild = true,
   ): Promise<EnabledPifFingerprintState> {
     if (!isPifProduct(product)) throw new Error('Invalid PIF product')
     if (typeof spoofBuild !== 'boolean' || typeof spoofProps !== 'boolean'
@@ -1162,6 +1182,61 @@ export class Cli {
     const state = parsePifState(output)
     if (!state.enabled || state.product !== product
         || state.spoof_build !== spoofBuild || state.spoof_props !== spoofProps
+        || state.spoof_vending_build !== spoofVendingBuild) {
+      throw new Error('OMK returned an unexpected PIF fingerprint state')
+    }
+    return state
+  }
+
+  async importPifFingerprint(
+    contents: Uint8Array,
+    spoofBuild = true,
+    spoofProps = true,
+    spoofVendingBuild = true,
+  ): Promise<EnabledPifFingerprintState> {
+    if (contents.byteLength === 0) throw new Error('Selected PIF file is empty')
+    if (contents.byteLength > MAX_PIF_IMPORT_BYTES) {
+      throw new Error('Selected PIF file exceeds the 64 KiB limit')
+    }
+    if (typeof spoofBuild !== 'boolean' || typeof spoofProps !== 'boolean'
+        || typeof spoofVendingBuild !== 'boolean') {
+      throw new Error('Invalid PIF spoofing options')
+    }
+    const payload = encodeBase64Bytes(contents)
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(
+      keymint,
+      [
+        '--webui-import-pif-fingerprint', payload,
+        spoofBuild ? '1' : '0', spoofProps ? '1' : '0', spoofVendingBuild ? '1' : '0',
+      ],
+      MAX_PIF_STATE_BYTES,
+    )
+    const state = parsePifState(output)
+    if (!state.enabled) throw new Error('OMK returned an unexpected PIF fingerprint state')
+    return state
+  }
+
+  async updatePifFingerprintOptions(
+    spoofBuild: boolean,
+    spoofProps: boolean,
+    spoofVendingBuild: boolean,
+  ): Promise<EnabledPifFingerprintState> {
+    if (typeof spoofBuild !== 'boolean' || typeof spoofProps !== 'boolean'
+        || typeof spoofVendingBuild !== 'boolean') {
+      throw new Error('Invalid PIF spoofing options')
+    }
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(
+      keymint,
+      [
+        '--webui-update-pif-options',
+        spoofBuild ? '1' : '0', spoofProps ? '1' : '0', spoofVendingBuild ? '1' : '0',
+      ],
+      MAX_PIF_STATE_BYTES,
+    )
+    const state = parsePifState(output)
+    if (!state.enabled || state.spoof_build !== spoofBuild || state.spoof_props !== spoofProps
         || state.spoof_vending_build !== spoofVendingBuild) {
       throw new Error('OMK returned an unexpected PIF fingerprint state')
     }
