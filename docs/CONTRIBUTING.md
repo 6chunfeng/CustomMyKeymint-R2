@@ -138,8 +138,8 @@ filesystems retain the regular SQLite commit path. The database uses
 journal-directory sync performed by `EXTRA`. These build options do not disable
 transaction durability checks.
 
-The `publish` job in `.github/workflows/ci.yml` regenerates the `changelog`
-branch metadata on every tag: `scripts/update_module_manifest.py` writes
+The `publish` job in `.github/workflows/ci.yml` regenerates the update metadata
+on the `main` branch on every tag: `scripts/update_module_manifest.py` writes
 `update.json`, and `scripts/update_changelog.py` prepends the tag's commit
 subjects to `changelog.md`; internal subjects such as `fix(ci)`, `ci`, `chore`,
 `test`, `docs` and `build(deps)` are filtered out. A section that already

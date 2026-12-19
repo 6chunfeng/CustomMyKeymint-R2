@@ -311,10 +311,10 @@ jobs:
       with:
         fetch-depth: 0
 
-    - name: Checkout update manifest branch
+    - name: Checkout main branch for update metadata
       uses: actions/checkout@v7
       with:
-        ref: changelog
+        ref: main
         path: meta
         fetch-depth: 1
 

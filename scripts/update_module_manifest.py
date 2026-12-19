@@ -23,7 +23,7 @@ def main() -> None:
     parser.add_argument("--zip-name", required=True)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--changelog-branch", default="changelog")
+    parser.add_argument("--changelog-branch", default="main")
     args = parser.parse_args()
 
     match = PACKAGE_PATTERN.match(args.zip_name)
